@@ -115,8 +115,24 @@ server.patch('/api/bookings/:id', (req, res) => {
   res.json(updated);
 });
 
-// JSON Server provides the public restaurant collection. Other database collections
-// are available only through the guarded routes above.
+server.get('/api/restaurants', (req, res) => {
+  const cuisines = (Array.isArray(req.query.cuisine) ? req.query.cuisine : [req.query.cuisine]).filter(Boolean);
+  const location = String(req.query.location || '');
+  const query = String(req.query.q || '').trim().toLocaleLowerCase('ru');
+  const price = req.query.maxPrice;
+  if (price !== undefined && (typeof price !== 'string' || !/^\d+$/.test(price))) {
+    return fail(res, 400, 'Некорректный фильтр цены.');
+  }
+  const maxPrice = price === undefined ? Infinity : Number(price);
+  const results = db.get('restaurants').value().filter(place =>
+    (!cuisines.length || cuisines.includes(place.cuisine)) &&
+    (!location || place.location === location) &&
+    place.price <= maxPrice &&
+    (!query || `${place.name} ${place.cuisine}`.toLocaleLowerCase('ru').includes(query))
+  );
+  res.json(results);
+});
+
 server.use('/api', (req, res, next) => {
   if (req.method === 'GET' && /^\/restaurants(?:\/[\w-]+)?\/?$/.test(req.path)) return next();
   return fail(res, 404, 'Адрес API не найден.');

@@ -27,6 +27,12 @@ test('catalog, authorization, booking ownership and cancellation', async () => {
     assert.equal(catalog.status, 200);
     assert.equal(catalog.data.length, 4);
     assert.equal((await call('/api/restaurants/leaves')).data.name, 'Листва');
+    const filtered = async entries => (await call(`/api/restaurants?${new URLSearchParams(entries)}`)).data.map(item => item.id);
+    assert.deepEqual(await filtered([['cuisine', 'Европейская']]), ['supper', 'mint']);
+    assert.deepEqual(await filtered([['cuisine', 'Европейская'], ['cuisine', 'Авторская']]), ['leaves', 'supper', 'mint']);
+    assert.deepEqual(await filtered([['location', 'Центр'], ['maxPrice', '1500'], ['q', 'МЯ']]), ['mint']);
+    assert.equal((await call('/api/restaurants?q=nonexistent')).data.length, 0);
+    assert.equal((await call('/api/restaurants?maxPrice=bad')).status, 400);
     assert.equal((await call('/api/bookings')).status, 401);
     assert.equal((await call('/api/users')).status, 404);
     const alice = await call('/api/auth/register', 'POST', { name: 'Алиса', email: 'alice@example.com', password: 'secret1' });

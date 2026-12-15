@@ -90,10 +90,6 @@ function initNavigation() {
 function makeCard(place) {
   const article = document.createElement('article');
   article.className = 'restaurant-card';
-  article.dataset.cuisine = place.cuisine;
-  article.dataset.location = place.location;
-  article.dataset.name = place.name;
-  article.dataset.price = place.price;
   const art = document.createElement('div'); art.className = 'card-art';
   const image = document.createElement('img'); image.src = imagePath(place); image.alt = `Ресторан ${place.name}`;
   art.append(image);
@@ -119,46 +115,57 @@ async function initSearch() {
   const query = $('#search-query');
   const heroLocation = $('#hero-location');
   const heroCuisine = $('#hero-cuisine');
-  count.textContent = 'Загрузка…';
-  try {
-    restaurants = await request('/restaurants');
-    list.replaceChildren(...restaurants.map(makeCard));
-  } catch (error) {
-    count.textContent = 'Ошибка загрузки';
-    list.textContent = error.message;
-    showToast(error.message);
-    return;
-  }
-  const render = () => {
+  let latestRequest = 0;
+  let searchTimer;
+  const loadRestaurants = async () => {
     const cuisines = $$('input[name="cuisine"]:checked', filters).map(input => input.value);
     const prices = $$('input[name="price"]:checked', filters).map(input => Number(input.value));
-    const maxPrice = prices.length ? Math.max(...prices) : Infinity;
+    const params = new URLSearchParams();
+    cuisines.forEach(cuisine => params.append('cuisine', cuisine));
+    if (prices.length) params.set('maxPrice', String(Math.max(...prices)));
     const location = $('select[name="location"]', filters).value;
-    const words = query.value.trim().toLocaleLowerCase('ru');
-    let visible = 0;
-    $$('.restaurant-card', list).forEach(card => {
-      const matches = (!cuisines.length || cuisines.includes(card.dataset.cuisine)) &&
-        (!location || location === card.dataset.location) && Number(card.dataset.price) <= maxPrice &&
-        (!words || `${card.dataset.name} ${card.dataset.cuisine}`.toLocaleLowerCase('ru').includes(words));
-      card.hidden = !matches;
-      if (matches) visible++;
-    });
-    count.textContent = `${visible} ${visible === 1 ? 'ресторан' : visible < 5 && visible > 1 ? 'ресторана' : 'ресторанов'}`;
-    empty.classList.toggle('is-visible', visible === 0);
+    if (location) params.set('location', location);
+    if (query.value.trim()) params.set('q', query.value.trim());
+    const requestId = ++latestRequest;
+    count.textContent = 'Загрузка…';
+    try {
+      const suffix = params.toString() ? `?${params}` : '';
+      const results = await request(`/restaurants${suffix}`);
+      if (requestId !== latestRequest) return;
+      list.replaceChildren(...results.map(makeCard));
+      const visible = results.length;
+      count.textContent = `${visible} ${visible === 1 ? 'ресторан' : visible < 5 && visible > 1 ? 'ресторана' : 'ресторанов'}`;
+      empty.classList.toggle('is-visible', visible === 0);
+    } catch (error) {
+      if (requestId !== latestRequest) return;
+      count.textContent = 'Ошибка загрузки';
+      list.textContent = error.message;
+      empty.classList.remove('is-visible');
+      showToast(error.message);
+    }
   };
-  filters.addEventListener('input', render);
-  filters.addEventListener('change', render);
-  filters.addEventListener('reset', () => { query.value = ''; heroLocation.value = ''; heroCuisine.value = ''; setTimeout(render, 0); });
-  query.addEventListener('input', render);
+  filters.addEventListener('change', () => { clearTimeout(searchTimer); loadRestaurants(); });
+  filters.addEventListener('reset', () => {
+    query.value = '';
+    heroLocation.value = '';
+    heroCuisine.value = '';
+    clearTimeout(searchTimer);
+    setTimeout(loadRestaurants, 0);
+  });
+  query.addEventListener('input', () => {
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(loadRestaurants, 200);
+  });
   $('#hero-search').addEventListener('submit', event => {
     event.preventDefault();
     $('select[name="location"]', filters).value = heroLocation.value;
     $$('input[name="cuisine"]', filters).forEach(input => { input.checked = input.value === heroCuisine.value; });
-    render();
+    clearTimeout(searchTimer);
+    loadRestaurants();
     $('#restaurants').scrollIntoView({ behavior: 'smooth' });
   });
   $('#empty-reset').addEventListener('click', () => filters.reset());
-  render();
+  loadRestaurants();
 }
 
 async function initRestaurant() {
